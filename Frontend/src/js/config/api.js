@@ -26,7 +26,6 @@ const ENDPOINTS = {
         BY_ID:  (id) => `${API_CONFIG.BASE_URL}/destinations/${id}`,
     },
     GUIDELINES: {
-        DESTINATIONS: `${API_CONFIG.BASE_URL}/guidelines/destinations`,
         BY_DEST:      (destId) => `${API_CONFIG.BASE_URL}/guidelines/${destId}`,
     },
     FAVORITES: {
@@ -45,27 +44,19 @@ const ENDPOINTS = {
     },
     REVIEWS: {
         SUBMIT:   `${API_CONFIG.BASE_URL}/reviews`,
-        MINE:     `${API_CONFIG.BASE_URL}/reviews/mine`,
         BY_DEST:  (id) => `${API_CONFIG.BASE_URL}/reviews/destination/${id}`,
     },
     SOUVENIRS: {
-        ALL:            `${API_CONFIG.BASE_URL}/souvenirs`,
         BY_DESTINATION: (id) => `${API_CONFIG.BASE_URL}/souvenirs/${id}`,
     },
     SEASONAL: {
         BY_DESTINATION:    (name) => `${API_CONFIG.BASE_URL}/seasonal-data/${encodeURIComponent(name)}`,
-        ADMIN_BY_DEST_ID:  (id)   => `${API_CONFIG.BASE_URL}/seasonal-data/admin/${id}`,
     },
     EMERGENCY: {
         BY_DESTINATION: (id) => `${API_CONFIG.BASE_URL}/emergency/${id}`,
-        ALL:            `${API_CONFIG.BASE_URL}/emergency`,
-    },
-    CONFIG: {
-        MAPS_KEY: `${API_CONFIG.BASE_URL}/config/maps-key`,
     },
     WEATHER: {
         ALERTS:       `${API_CONFIG.BASE_URL}/weather/alerts`,
-        UNREAD_COUNT: `${API_CONFIG.BASE_URL}/weather/unread-count`,
         MARK_READ:    (id) => `${API_CONFIG.BASE_URL}/weather/notifications/${id}/read`,
         MARK_ALL_READ:`${API_CONFIG.BASE_URL}/weather/notifications/read-all`,
         LOOKUP:       (name) => `${API_CONFIG.BASE_URL}/weather/lookup?name=${encodeURIComponent(name)}`,
@@ -127,7 +118,6 @@ const ENDPOINTS = {
         FLAG:            `${API_CONFIG.BASE_URL}/admin/flag`,
         FLAGS:           `${API_CONFIG.BASE_URL}/admin/flags`,
         FLAG_DISMISS:         (id) => `${API_CONFIG.BASE_URL}/admin/flags/${id}/dismiss`,
-        FLAG_RESOLVE:         (id) => `${API_CONFIG.BASE_URL}/admin/flags/${id}/resolve`,
         FLAGS_COUNT:          `${API_CONFIG.BASE_URL}/admin/flags/count`,
         REVIEW_DELETE:        (id) => `${API_CONFIG.BASE_URL}/admin/reviews/${id}`,
         HOTEL_REVIEW_DELETE:  (id) => `${API_CONFIG.BASE_URL}/admin/hotel-reviews/${id}`,

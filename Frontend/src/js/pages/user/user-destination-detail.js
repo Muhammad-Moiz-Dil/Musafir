@@ -116,7 +116,7 @@ function renderPage(d, extras, seasonalData) {
     const starsDisplay = d.averageRating ? starStr(Number(d.averageRating)) : '☆☆☆☆☆';
 
     document.getElementById('topbarTitle').textContent = d.name;
-    document.title = d.name + ' — Tripify';
+    document.title = d.name + ' — Musafir';
 
     document.getElementById('pageContent').innerHTML = `
 <div style="margin-bottom:14px">

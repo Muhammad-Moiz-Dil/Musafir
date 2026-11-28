@@ -356,7 +356,6 @@ async function markAllNotifRead() {
         notifData.forEach(n => n.isRead = true);
         renderPanel(notifData);
         updateBadge(0);
-        dismissAllDashAlerts();
     } catch (_) {}
 }
 
@@ -393,49 +392,6 @@ function timeAgo(iso) {
 
 function escHtml(s) {
     return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-}
-
-// Dashboard inline alerts
-async function loadDashAlerts() {
-    try {
-        const res = await fetch(ENDPOINTS.NOTIFICATIONS.LIST, {
-            headers: { 'Authorization': 'Bearer ' + token }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        notifData = data.notifications || [];
-        updateBadge(data.unreadCount || 0);
-        const unread = notifData.filter(n => !n.isRead).slice(0, 3);
-        if (!unread.length) return;
-        document.getElementById('dashAlerts').style.display = 'block';
-        document.getElementById('dashAlertsList').innerHTML = unread.map(n => `
-        <div class="dash-alert-item" id="da-${n.notificationId}">
-            <div class="dash-alert-icon">${notifIcon(n.type, n.title)}</div>
-            <div class="dash-alert-body">
-                <div class="dash-alert-title">${escHtml(n.title)}</div>
-                <div class="dash-alert-msg">${escHtml(n.message)}</div>
-            </div>
-            <button class="dash-alert-close" onclick="dismissDashAlert(${n.notificationId})" title="Dismiss">✕</button>
-        </div>`).join('');
-    } catch (_) {}
-}
-
-async function dismissDashAlert(id) {
-    document.getElementById('da-' + id)?.remove();
-    if (!document.getElementById('dashAlertsList').children.length)
-        document.getElementById('dashAlerts').style.display = 'none';
-    try {
-        await fetch(ENDPOINTS.NOTIFICATIONS.MARK_READ(id), {
-            method: 'PUT', headers: { 'Authorization': 'Bearer ' + token }
-        });
-        const n = notifData.find(x => x.notificationId === id);
-        if (n) n.isRead = true;
-        updateBadge(notifData.filter(x => !x.isRead).length);
-    } catch (_) {}
-}
-
-function dismissAllDashAlerts() {
-    document.getElementById('dashAlerts').style.display = 'none';
 }
 
 // ── End UC17 ─────────────────────────────────────────────────

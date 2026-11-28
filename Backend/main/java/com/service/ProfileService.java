@@ -1,219 +1,211 @@
 package com.service;
 
+import com.dto.request.ChangePasswordRequest;
+import com.dto.request.UpdateProfileRequest;
+import com.dto.response.ProfileResponse;
+import com.dto.response.UserStatsResponse;
+import com.exceptionhandling.ApiException;
+import com.exceptionhandling.ValidationException;
+import com.model.Trip;
 import com.model.User;
 import com.model.UserPreferences;
-import com.repository.UserPreferencesRepository;
-import com.repository.UserRepository;
+import com.repository.*;
 import com.utility.JwtUtil;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
+/** The logged-in user's own account: profile, password, avatar, preferences, stats, deletion. */
 @Service
 public class ProfileService {
 
-    private final UserRepository userRepo;
+    private final UserRepository            userRepo;
     private final UserPreferencesRepository prefRepo;
-    private final PasswordEncoder passwordEncoder;
-    private final JwtUtil jwtUtil;
+    private final TripRepository            tripRepo;
+    private final TripDestinationRepository tripDestRepo;
+    private final FavoriteRepository        favoriteRepo;
+    private final BookingRepository         bookingRepo;
+    private final PasswordEncoder           passwordEncoder;
+    private final JwtUtil                   jwtUtil;
+    private final FileStorageService        fileStorage;
 
-    public ProfileService(UserRepository userRepo,
-                          UserPreferencesRepository prefRepo,
-                          PasswordEncoder passwordEncoder,
-                          JwtUtil jwtUtil) {
-        this.userRepo = userRepo;
-        this.prefRepo = prefRepo;
+    public ProfileService(UserRepository userRepo, UserPreferencesRepository prefRepo, TripRepository tripRepo,
+                          TripDestinationRepository tripDestRepo, FavoriteRepository favoriteRepo,
+                          BookingRepository bookingRepo, PasswordEncoder passwordEncoder, JwtUtil jwtUtil,
+                          FileStorageService fileStorage) {
+        this.userRepo        = userRepo;
+        this.prefRepo        = prefRepo;
+        this.tripRepo        = tripRepo;
+        this.tripDestRepo    = tripDestRepo;
+        this.favoriteRepo    = favoriteRepo;
+        this.bookingRepo     = bookingRepo;
         this.passwordEncoder = passwordEncoder;
-        this.jwtUtil = jwtUtil;
+        this.jwtUtil         = jwtUtil;
+        this.fileStorage     = fileStorage;
     }
 
-    /** Get full profile for authenticated user */
+    /** Full profile of the authenticated user. */
     public User getProfile(String email) {
-        return userRepo.findByEmail(email)
-                .orElseThrow(() -> new UserService.AuthException("User not found."));
+        return userRepo.findByEmail(email).orElseThrow(() -> new IllegalStateException("User not found."));
     }
 
-    /** Generate a fresh JWT for the given user (used after email change). */
+    public ProfileResponse toResponse(User u) {
+        DateTimeFormatter fmt      = DateTimeFormatter.ofPattern("MMMM yyyy");
+        DateTimeFormatter loginFmt = DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a");
+        return new ProfileResponse(u.getUserId(), u.getEmail(), u.getFullName(), u.getUserType().name(),
+                u.getPhoneNumber()    != null ? u.getPhoneNumber()    : "",
+                u.getCnic()           != null ? u.getCnic()           : "",
+                u.getAddress()        != null ? u.getAddress()        : "",
+                u.getProfilePicture() != null ? u.getProfilePicture() : "",
+                u.getCreatedAt() != null ? u.getCreatedAt().format(fmt) : "January 2026",
+                u.getLastLogin() != null ? u.getLastLogin().format(loginFmt) : "—");
+    }
+
+    /** A fresh JWT for the user (needed after an email change, because the token carries the email). */
     public String generateToken(User user) {
         return jwtUtil.generateToken(user.getEmail(), user.getUserType().name());
     }
 
-    /** Update profile fields: fullName, phoneNumber, cnic, address, email */
+    /** Update email / name / phone / CNIC / address. Empty values keep the current value. */
     public User updateProfile(String email, UpdateProfileRequest req) {
         User user = getProfile(email);
         Map<String, String> errors = new HashMap<>();
 
-        // email validation
-        if (req.getEmail() != null) {
-            String newEmail = req.getEmail().trim().toLowerCase();
+        if (req.email() != null) {
+            String newEmail = req.email().trim().toLowerCase();
             if (!newEmail.isEmpty()) {
                 if (!newEmail.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
                     errors.put("email", "Enter a valid email address.");
                 } else if (!newEmail.equals(user.getEmail().toLowerCase())) {
-                    if (userRepo.existsByEmail(newEmail)) {
-                        errors.put("email", "This email is already registered to another account.");
-                    } else {
-                        user.setEmail(newEmail);
-                    }
+                    if (userRepo.existsByEmail(newEmail)) errors.put("email", "This email is already registered to another account.");
+                    else user.setEmail(newEmail);
                 }
             }
         }
 
-        // fullName validation
-        if (req.getFullName() != null) {
-            String name = req.getFullName().trim();
-            if (name.isEmpty()) {
-                errors.put("fullName", "Full name cannot be empty.");
-            } else if (name.length() < 3 || name.length() > 255) {
-                errors.put("fullName", "Name must be between 3 and 255 characters.");
-            } else if (!name.matches("^[a-zA-Z\\s.\\-']+$")) {
-                errors.put("fullName", "Name can only contain letters, spaces, dots, and hyphens.");
-            } else {
-                user.setFullName(name);
-            }
+        if (req.fullName() != null) {
+            String name = req.fullName().trim();
+            if (name.isEmpty())                                errors.put("fullName", "Full name cannot be empty.");
+            else if (name.length() < 3 || name.length() > 255) errors.put("fullName", "Name must be between 3 and 255 characters.");
+            else if (!name.matches("^[a-zA-Z\\s.\\-']+$"))      errors.put("fullName", "Name can only contain letters, spaces, dots, and hyphens.");
+            else user.setFullName(name);
         }
 
-        // phoneNumber — only update if non-empty; empty = keep existing value
-        if (req.getPhoneNumber() != null) {
-            String phone = req.getPhoneNumber().trim().replaceAll("[\\s\\-]", "");
+        if (req.phoneNumber() != null) {
+            String phone = req.phoneNumber().trim().replaceAll("[\\s\\-]", "");
             if (!phone.isEmpty()) {
-                if (!phone.matches("^(03[0-9]{9}|923[0-9]{9})$")) {
+                if (!phone.matches("^(03[0-9]{9}|923[0-9]{9})$"))
                     errors.put("phoneNumber", "Phone number must be 11 digits starting with 03 (e.g. 03001234567).");
-                } else {
-                    user.setPhoneNumber(phone);
-                }
+                else user.setPhoneNumber(phone);
             }
-            // empty string → leave existing value unchanged
         }
 
-        // CNIC — only update if non-empty; empty = keep existing value
-        if (req.getCnic() != null) {
-            String cnic = req.getCnic().trim();
+        if (req.cnic() != null) {
+            String cnic = req.cnic().trim();
             if (!cnic.isEmpty()) {
                 if (!cnic.matches("^\\d{5}-\\d{7}-\\d$")) {
                     errors.put("cnic", "CNIC must be in format XXXXX-XXXXXXX-X.");
                 } else if (!cnic.equals(user.getCnic())) {
-                    if (userRepo.existsByCnic(cnic)) {
-                        errors.put("cnic", "This CNIC is already registered to another account.");
-                    } else {
-                        user.setCnic(cnic);
-                    }
+                    if (userRepo.existsByCnic(cnic)) errors.put("cnic", "This CNIC is already registered to another account.");
+                    else user.setCnic(cnic);
                 }
-                // same value → no change needed
             }
-            // empty string → leave existing value unchanged
         }
 
-        // address — only update if non-empty; empty = keep existing value
-        if (req.getAddress() != null) {
-            String addr = req.getAddress().trim();
-            if (!addr.isEmpty()) {
-                user.setAddress(addr);
-            }
-            // empty string → leave existing value unchanged
+        if (req.address() != null) {
+            String addr = req.address().trim();
+            if (!addr.isEmpty()) user.setAddress(addr);
         }
 
-        if (!errors.isEmpty()) {
-            throw new UserService.FieldValidationException(errors);
-        }
-
+        if (!errors.isEmpty()) throw validationFailed(errors);
         return userRepo.save(user);
     }
 
-    /** Change password — verifies old, saves new BCrypt hash */
-    public void changePassword(String email, String currentPassword, String newPassword) {
+    /** Verifies the current password, then stores the new BCrypt hash. */
+    public void changePassword(String email, ChangePasswordRequest req) {
+        // Form-level checks (all reported together)
+        Map<String, String> formErrors = new HashMap<>();
+        if (req.currentPassword() == null || req.currentPassword().isBlank())
+            formErrors.put("currentPassword", "Current password is required.");
+        if (req.newPassword() == null || req.newPassword().length() < 8)
+            formErrors.put("newPassword", "New password must be at least 8 characters.");
+        if (req.confirmPassword() == null || !req.confirmPassword().equals(req.newPassword()))
+            formErrors.put("confirmPassword", "Passwords do not match.");
+        if (!formErrors.isEmpty()) throw validationFailed(formErrors);
+
         User user = getProfile(email);
-        Map<String, String> errors = new HashMap<>();
+        if (!passwordEncoder.matches(req.currentPassword(), user.getPasswordHash()))
+            throw validationFailed(Map.of("currentPassword", "Current password is incorrect."));
+        if (passwordEncoder.matches(req.newPassword(), user.getPasswordHash()))
+            throw validationFailed(Map.of("newPassword", "New password must be different from your current password."));
 
-        if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {
-            errors.put("currentPassword", "Current password is incorrect.");
-            throw new UserService.FieldValidationException(errors);
-        }
-
-        if (newPassword == null || newPassword.length() < 8) {
-            errors.put("newPassword", "New password must be at least 8 characters.");
-            throw new UserService.FieldValidationException(errors);
-        }
-
-        if (passwordEncoder.matches(newPassword, user.getPasswordHash())) {
-            errors.put("newPassword", "New password must be different from your current password.");
-            throw new UserService.FieldValidationException(errors);
-        }
-
-        user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         userRepo.save(user);
     }
 
-    /** Get or create UserPreferences for a user */
+    /** Stores a new profile picture and returns its URL. */
+    public String uploadAvatar(User user, MultipartFile file) {
+        String url = fileStorage.storeAvatar(file, user.getUserId(), user.getProfilePicture());
+        User fresh = userRepo.findById(user.getUserId()).orElseThrow(() -> new IllegalStateException("User not found."));
+        fresh.setProfilePicture(url);
+        userRepo.save(fresh);
+        return url;
+    }
+
+    /** Get or create the user's preferences row. */
     public UserPreferences getPreferences(Integer userId) {
-        return prefRepo.findByUserId(userId)
-                .orElseGet(() -> {
-                    UserPreferences p = new UserPreferences();
-                    p.setUserId(userId);
-                    return prefRepo.save(p);
-                });
+        return prefRepo.findByUserId(userId).orElseGet(() -> {
+            UserPreferences p = new UserPreferences();
+            p.setUserId(userId);
+            return prefRepo.save(p);
+        });
     }
 
-    /** Save age group and travel preferences */
-    public UserPreferences savePreferences(Integer userId, String ageGroup, String travelPreferencesJson) {
+    public void savePreferences(Integer userId, String ageGroup, String travelPreferencesJson) {
         UserPreferences pref = getPreferences(userId);
-        if (ageGroup != null && !ageGroup.isBlank()) {
-            pref.setAgeGroup(ageGroup);
-        }
-        if (travelPreferencesJson != null) {
-            pref.setTravelPreferences(travelPreferencesJson);
-        }
-        return prefRepo.save(pref);
+        if (ageGroup != null && !ageGroup.isBlank()) pref.setAgeGroup(ageGroup);
+        if (travelPreferencesJson != null) pref.setTravelPreferences(travelPreferencesJson);
+        prefRepo.save(pref);
     }
 
-    /** Delete account — verifies password, then hard-deletes the user */
+    /** Trips planned, wishlist size, bookings made and distinct destinations of completed trips. */
+    public UserStatsResponse stats(Integer userId) {
+        List<Trip> trips = tripRepo.findByUserIdOrderByCreatedAtDesc(userId);
+        Set<Integer> visited = new HashSet<>();
+        trips.stream()
+                .filter(t -> t.getStatus() == Trip.TripStatus.COMPLETED)
+                .forEach(t -> tripDestRepo.findByTripIdOrderByVisitOrder(t.getTripId())
+                        .forEach(td -> visited.add(td.getDestinationId())));
+        return new UserStatsResponse(trips.size(), favoriteRepo.findDestinationIdsByUserId(userId).size(),
+                bookingRepo.countByUserId(userId), visited.size());
+    }
+
+    /** Hard-deletes the account after confirming the password. */
     public void deleteAccount(String email, String password) {
+        if (password == null || password.isBlank()) throw validationFailed(Map.of("password", "Password is required."));
+
         User user = getProfile(email);
-        Map<String, String> errors = new HashMap<>();
+        if (!passwordEncoder.matches(password, user.getPasswordHash()))
+            throw validationFailed(Map.of("password", "Incorrect password. Please try again."));
 
-        if (password == null || password.isBlank()) {
-            errors.put("password", "Password is required to delete your account.");
-            throw new UserService.FieldValidationException(errors);
+        try {
+            prefRepo.findByUserId(user.getUserId()).ifPresent(prefRepo::delete);   // preferences first (FK)
+            userRepo.delete(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw ApiException.conflict("Cannot delete account: it has active reservations or data linked to it. Please contact support.");
         }
-
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
-            errors.put("password", "Incorrect password. Please try again.");
-            throw new UserService.FieldValidationException(errors);
-        }
-
-        // Delete preferences first (FK constraint), then user
-        prefRepo.findByUserId(user.getUserId()).ifPresent(prefRepo::delete);
-        userRepo.delete(user);
     }
 
-    /** Save uploaded avatar path */
-    public void saveAvatarPath(Integer userId, String path) {
-        User user = userRepo.findById(userId)
-                .orElseThrow(() -> new UserService.AuthException("User not found."));
-        user.setProfilePicture(path);
-        userRepo.save(user);
-    }
-
-    // ── DTOs ──────────────────────────────────────────────────
-
-    public static class UpdateProfileRequest {
-        private String email;
-        private String fullName;
-        private String phoneNumber;
-        private String cnic;
-        private String address;
-
-        public String getEmail() { return email; }
-        public void setEmail(String email) { this.email = email; }
-        public String getFullName() { return fullName; }
-        public void setFullName(String fullName) { this.fullName = fullName; }
-        public String getPhoneNumber() { return phoneNumber; }
-        public void setPhoneNumber(String phoneNumber) { this.phoneNumber = phoneNumber; }
-        public String getCnic() { return cnic; }
-        public void setCnic(String cnic) { this.cnic = cnic; }
-        public String getAddress() { return address; }
-        public void setAddress(String address) { this.address = address; }
+    private static ValidationException validationFailed(Map<String, String> errors) {
+        return new ValidationException(HttpStatus.UNPROCESSABLE_ENTITY, "Validation failed.", errors);
     }
 }

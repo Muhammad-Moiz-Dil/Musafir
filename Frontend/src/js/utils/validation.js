@@ -19,7 +19,7 @@ const Validator = {
         // Privacy / other popular
         'protonmail.com', 'proton.me', 'tutanota.com', 'fastmail.com',
         'zoho.com', 'mail.com', 'gmx.com', 'gmx.net', 'aol.com',
-        // Tripify internal
+        // Musafir internal
         'tripify.com',
     ]),
 

@@ -1,5 +1,7 @@
 package com.service;
 
+import com.dto.response.NotificationListResponse;
+import com.mapper.NotificationMapper;
 import com.model.Notification;
 import com.repository.NotificationRepository;
 import org.springframework.stereotype.Service;
@@ -11,17 +13,17 @@ import java.util.List;
 public class NotificationService {
 
     private final NotificationRepository notificationRepo;
-    private final EmailService           emailService;
+    private final NotificationMapper     mapper;
 
-    public NotificationService(NotificationRepository notificationRepo,
-                               EmailService emailService) {
+    public NotificationService(NotificationRepository notificationRepo, NotificationMapper mapper) {
         this.notificationRepo = notificationRepo;
-        this.emailService     = emailService;
+        this.mapper           = mapper;
     }
 
-    /** Last 20 notifications for a user, all types, newest first. */
-    public List<Notification> getNotificationsForUser(Integer userId) {
-        return notificationRepo.findTop20ByUserIdOrderByCreatedAtDesc(userId);
+    /** Last 20 notifications for a user (all types, newest first) plus the unread count. */
+    public NotificationListResponse latestForUser(Integer userId) {
+        List<Notification> latest = notificationRepo.findTop20ByUserIdOrderByCreatedAtDesc(userId);
+        return new NotificationListResponse(mapper.toResponses(latest), getUnreadCount(userId));
     }
 
     /** Total unread count across all notification types. */
@@ -56,8 +58,6 @@ public class NotificationService {
         n.setReferenceType(referenceType);
         n.setIsRead(false);
         Notification saved = notificationRepo.save(n);
-        // Fire email asynchronously — never blocks the caller
-        emailService.sendNotificationEmail(userId, type, title, message);
         return saved;
     }
 }

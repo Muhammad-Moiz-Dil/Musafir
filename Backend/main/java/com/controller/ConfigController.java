@@ -1,13 +1,12 @@
 package com.controller;
 
+import com.dto.response.MapsKeyResponse;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Map;
-
+/** Frontend configuration that must not be hard-coded in JavaScript (the Maps key lives in application.properties). */
 @RestController
 @RequestMapping("/api/config")
 public class ConfigController {
@@ -16,7 +15,7 @@ public class ConfigController {
     private String mapsApiKey;
 
     @GetMapping("/maps-key")
-    public ResponseEntity<Map<String, String>> getMapsKey() {
-        return ResponseEntity.ok(Map.of("key", mapsApiKey));
+    public MapsKeyResponse getMapsKey() {
+        return new MapsKeyResponse(mapsApiKey);
     }
 }

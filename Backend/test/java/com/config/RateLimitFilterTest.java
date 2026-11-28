@@ -12,6 +12,10 @@ import static org.mockito.Mockito.*;
 
 /**
  * Unit tests for RateLimitFilter — no Spring context required.
+ *
+ * Login rate limiting is intentionally DISABLED (demo builds), so that switching
+ * between tourist / hotel-manager / admin accounts — or mistyping a password during
+ * a presentation — never locks anyone out. These tests lock in that behaviour.
  */
 class RateLimitFilterTest {
 
@@ -29,72 +33,42 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void shouldNotFilter_loginPath_returnsFalse() throws Exception {
-        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/login");
-        req.setServletPath("/api/auth/login");
-        assertFalse(filter.shouldNotFilter(req));
+    void shouldNotFilter_loginPath_returnsTrue_becauseRateLimitingIsDisabled() throws Exception {
+        assertTrue(filter.shouldNotFilter(buildLoginRequest("/api/auth/login", "192.168.1.100")));
     }
 
     @Test
-    void shouldNotFilter_adminLoginPath_returnsFalse() throws Exception {
-        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/admin/login");
-        req.setServletPath("/api/auth/admin/login");
-        assertFalse(filter.shouldNotFilter(req));
+    void shouldNotFilter_adminLoginPath_returnsTrue_becauseRateLimitingIsDisabled() throws Exception {
+        assertTrue(filter.shouldNotFilter(buildLoginRequest("/api/auth/admin/login", "192.168.1.100")));
     }
 
     @Test
-    void firstFiveAttempts_shouldPassThrough() throws Exception {
+    void manyFailedLoginAttempts_areNeverBlocked() throws Exception {
         FilterChain chain = mock(FilterChain.class);
-
-        for (int i = 0; i < 5; i++) {
-            MockHttpServletRequest  req  = buildLoginRequest("192.168.1.100");
+        for (int i = 0; i < 20; i++) {
             MockHttpServletResponse resp = new MockHttpServletResponse();
-            filter.doFilterInternal(req, resp, chain);
+            filter.doFilterInternal(buildLoginRequest("/api/auth/login", "10.0.0.42"), resp, chain);
             assertEquals(200, resp.getStatus(), "Attempt " + (i + 1) + " should pass");
         }
-        verify(chain, times(5)).doFilter(any(), any());
+        verify(chain, times(20)).doFilter(any(), any());
     }
 
     @Test
-    void sixthAttempt_shouldReturn429() throws Exception {
+    void adminLogin_isNeverBlocked() throws Exception {
         FilterChain chain = mock(FilterChain.class);
-        String ip = "10.0.0.42";
-
-        // Exhaust limit
-        for (int i = 0; i < 5; i++) {
-            filter.doFilterInternal(buildLoginRequest(ip), new MockHttpServletResponse(), chain);
+        for (int i = 0; i < 10; i++) {
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            filter.doFilterInternal(buildLoginRequest("/api/auth/admin/login", "1.1.1.1"), resp, chain);
+            assertNotEquals(429, resp.getStatus());
         }
-
-        // 6th attempt should be blocked
-        MockHttpServletResponse blocked = new MockHttpServletResponse();
-        filter.doFilterInternal(buildLoginRequest(ip), blocked, chain);
-
-        assertEquals(429, blocked.getStatus());
-        assertTrue(blocked.getContentAsString().contains("Too many login attempts"));
-        verify(chain, times(5)).doFilter(any(), any()); // chain NOT called on 6th
-    }
-
-    @Test
-    void differentIps_shouldBeTrackedIndependently() throws Exception {
-        FilterChain chain = mock(FilterChain.class);
-
-        // Exhaust limit for IP A
-        for (int i = 0; i < 5; i++) {
-            filter.doFilterInternal(buildLoginRequest("1.1.1.1"), new MockHttpServletResponse(), chain);
-        }
-
-        // IP B should still be allowed
-        MockHttpServletResponse resp = new MockHttpServletResponse();
-        filter.doFilterInternal(buildLoginRequest("2.2.2.2"), resp, chain);
-
-        assertEquals(200, resp.getStatus());
+        verify(chain, times(10)).doFilter(any(), any());
     }
 
     // ── Helpers ─────────────────────────────────────────────────
 
-    private MockHttpServletRequest buildLoginRequest(String remoteAddr) {
-        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/auth/login");
-        req.setServletPath("/api/auth/login");
+    private MockHttpServletRequest buildLoginRequest(String path, String remoteAddr) {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", path);
+        req.setServletPath(path);
         req.setRemoteAddr(remoteAddr);
         return req;
     }

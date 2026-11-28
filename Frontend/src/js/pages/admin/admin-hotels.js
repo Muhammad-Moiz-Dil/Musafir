@@ -17,7 +17,6 @@
 
   // ── Helpers ────────────────────────────────────────
   function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-  function starsHTML(n){ if(!n) return '—'; return '<span class="stars">'+'★'.repeat(n)+'☆'.repeat(Math.max(0,5-n))+'</span>'; }
   function resolveImg(url){
     if (!url) return '';
     if (url.startsWith('http')) return url;

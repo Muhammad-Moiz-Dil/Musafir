@@ -46,6 +46,33 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * Business-layer errors (not found, forbidden, conflict, …) → {"message": "..."}.
+     * Services throw ApiException instead of building HTTP responses themselves.
+     */
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<?> handleApiException(ApiException ex) {
+        if (ex.getMessage() == null) return ResponseEntity.status(ex.getStatus()).build();   // empty body
+        return ResponseEntity.status(ex.getStatus()).body(Map.of("message", ex.getMessage()));
+    }
+
+    /** Empty-body 404 (kept for endpoints that never returned JSON on 404). */
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<?> handleResourceNotFound(ResourceNotFoundException ex) {
+        return ResponseEntity.notFound().build();
+    }
+
+    /**
+     * Business-layer field validation → {"message": "...", "errors": {field: reason}}.
+     */
+    @ExceptionHandler(ValidationException.class)
+    public ResponseEntity<?> handleValidationException(ValidationException ex) {
+        return ResponseEntity.status(ex.getStatus()).body(Map.of(
+                "message", ex.getMessage(),
+                "errors",  ex.getErrors()
+        ));
+    }
+
+    /**
      * Catch-all for unexpected server errors.
      */
     @ExceptionHandler(Exception.class)

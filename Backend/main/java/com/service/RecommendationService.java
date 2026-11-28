@@ -1,5 +1,6 @@
 package com.service;
 
+import com.dto.response.RecommendationResponse;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.model.Destination;
@@ -86,7 +87,7 @@ public class RecommendationService {
      *   - No destination matched the active preferences → noMatches = true,
      *     destinations = top-rated (popular) list
      */
-    public Map<String, Object> getRecommendations(UserPreferences prefs, int limit) {
+    public RecommendationResponse getRecommendations(UserPreferences prefs, int limit) {
         List<Destination> all = destinationRepo.findByIsActiveTrueOrderByNameAsc();
         if (all.isEmpty()) return result(false, Collections.emptyList());
 
@@ -109,7 +110,7 @@ public class RecommendationService {
         }
 
         // Score every destination — only matched destinations are returned
-        List<Map<String, Object>> scored = score(all, activePrefs, limit);
+        List<RecommendationResponse.Item> scored = score(all, activePrefs, limit);
 
         // Empty list means no destination matched any preference keyword
         if (scored.isEmpty()) {
@@ -121,10 +122,10 @@ public class RecommendationService {
 
     // ── Private helpers ───────────────────────────────────────
 
-    private List<Map<String, Object>> score(List<Destination> all,
+    private List<RecommendationResponse.Item> score(List<Destination> all,
                                              List<String> activePrefs,
                                              int limit) {
-        List<Map<String, Object>> list = all.stream().map(d -> {
+        List<RecommendationResponse.Item> list = all.stream().map(d -> {
             String text = (
                 (d.getName()        != null ? d.getName()        : "") + " " +
                 (d.getCity()        != null ? d.getCity()        : "") + " " +
@@ -156,15 +157,15 @@ public class RecommendationService {
         }).filter(Objects::nonNull).collect(Collectors.toList());
 
         list.sort((a, b) -> {
-            int cmp = Integer.compare((Integer) b.get("score"), (Integer) a.get("score"));
+            int cmp = Integer.compare(b.score(), a.score());
             if (cmp != 0) return cmp;
-            return Double.compare((Double) b.get("averageRating"), (Double) a.get("averageRating"));
+            return Double.compare(b.averageRating(), a.averageRating());
         });
 
         return list.stream().limit(limit).collect(Collectors.toList());
     }
 
-    private List<Map<String, Object>> topRated(List<Destination> all, int limit) {
+    private List<RecommendationResponse.Item> topRated(List<Destination> all, int limit) {
         return all.stream()
             .sorted(Comparator.comparingDouble(d ->
                 -(d.getAverageRating() != null ? d.getAverageRating().doubleValue() : 0.0)))
@@ -173,25 +174,21 @@ public class RecommendationService {
             .collect(Collectors.toList());
     }
 
-    private Map<String, Object> result(boolean noMatches, List<Map<String, Object>> destinations) {
-        Map<String, Object> r = new LinkedHashMap<>();
-        r.put("noMatches",    noMatches);
-        r.put("destinations", destinations);
-        return r;
+    private RecommendationResponse result(boolean noMatches, List<RecommendationResponse.Item> destinations) {
+        return new RecommendationResponse(noMatches, destinations);
     }
 
-    private Map<String, Object> buildDestMap(Destination d, int score, String matchReason) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id",            d.getDestinationId());
-        m.put("name",          d.getName());
-        m.put("city",          d.getCity()          != null ? d.getCity()          : "");
-        m.put("description",   d.getDescription()   != null ? d.getDescription()   : "");
-        m.put("imageUrl",      d.getImageUrl()       != null ? d.getImageUrl()      : "");
-        m.put("averageRating", d.getAverageRating()  != null ? d.getAverageRating().doubleValue() : 0.0);
-        m.put("totalReviews",  d.getTotalReviews()   != null ? d.getTotalReviews()  : 0);
-        m.put("score",         score);
-        m.put("matchReason",   matchReason);
-        return m;
+    private RecommendationResponse.Item buildDestMap(Destination d, int score, String matchReason) {
+        return new RecommendationResponse.Item(
+                d.getDestinationId(),
+                d.getName(),
+                d.getCity()          != null ? d.getCity()          : "",
+                d.getDescription()   != null ? d.getDescription()   : "",
+                d.getImageUrl()      != null ? d.getImageUrl()      : "",
+                d.getAverageRating() != null ? d.getAverageRating().doubleValue() : 0.0,
+                d.getTotalReviews()  != null ? d.getTotalReviews()  : 0,
+                score,
+                matchReason);
     }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();

@@ -1,5 +1,8 @@
 package com.service;
 
+import com.dto.response.WeatherAlertsResponse;
+import com.dto.response.WeatherCardView;
+import com.mapper.NotificationMapper;
 import com.model.Destination;
 import com.model.Favorite;
 import com.model.Notification;
@@ -24,7 +27,7 @@ public class WeatherAlertService {
     private final NotificationRepository notificationRepo;
     private final SystemSettingsRepository settingsRepo;
     private final RestTemplate restTemplate;
-    private final EmailService emailService;
+    private final NotificationMapper notificationMapper;
 
     @Value("${weather.api-key}")
     private String weatherApiKey;
@@ -38,13 +41,13 @@ public class WeatherAlertService {
                                NotificationRepository notificationRepo,
                                SystemSettingsRepository settingsRepo,
                                RestTemplate restTemplate,
-                               EmailService emailService) {
-        this.favoriteRepo     = favoriteRepo;
-        this.destinationRepo  = destinationRepo;
-        this.notificationRepo = notificationRepo;
-        this.settingsRepo     = settingsRepo;
-        this.restTemplate     = restTemplate;
-        this.emailService     = emailService;
+                               NotificationMapper notificationMapper) {
+        this.favoriteRepo       = favoriteRepo;
+        this.destinationRepo    = destinationRepo;
+        this.notificationRepo   = notificationRepo;
+        this.settingsRepo       = settingsRepo;
+        this.restTemplate       = restTemplate;
+        this.notificationMapper = notificationMapper;
     }
 
     // ── Scheduled check every hour ─────────────────────────────────────────────
@@ -87,9 +90,9 @@ public class WeatherAlertService {
 
     // ── Called by controller: live weather + stored notifications for one user ─
     @Transactional
-    public Map<String, Object> getAlertsForUser(Integer userId) {
+    public WeatherAlertsResponse getAlertsForUser(Integer userId) {
         List<Integer> destIds = favoriteRepo.findDestinationIdsByUserId(userId);
-        List<Map<String, Object>> liveWeather = new ArrayList<>();
+        List<WeatherCardView> liveWeather = new ArrayList<>();
 
         for (Integer destId : destIds) {
             Optional<Destination> destOpt = destinationRepo.findById(destId);
@@ -116,15 +119,11 @@ public class WeatherAlertService {
         long unreadCount = notificationRepo
                 .countByUserIdAndTypeAndIsReadFalse(userId, "WEATHER_ALERT");
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("liveWeather", liveWeather);
-        result.put("notifications", notifications);
-        result.put("unreadCount", unreadCount);
-        return result;
+        return new WeatherAlertsResponse(liveWeather, notificationMapper.toResponses(notifications), unreadCount);
     }
 
     // ── Lookup weather for any destination by name (UC17 search) ───────────────
-    public Map<String, Object> lookupWeatherByName(String name) {
+    public WeatherCardView lookupWeatherByName(String name) {
         // 1. Try matching a known destination in the DB
         List<Destination> matches = destinationRepo.searchByQuery("%" + name + "%");
         if (!matches.isEmpty()) {
@@ -141,50 +140,14 @@ public class WeatherAlertService {
             @SuppressWarnings("unchecked")
             Map<String, Object> owm = restTemplate.getForObject(url, Map.class);
             if (owm == null) return errorLookup(name);
-            return buildDirectWeatherCard(name, owm);
+            return buildCard(null, name, null, owm);   // not a Tripify destination
         } catch (Exception e) {
             return errorLookup(name);
         }
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> buildDirectWeatherCard(String name, Map<String, Object> owm) {
-        Map<String, Object> main  = (Map<String, Object>) owm.getOrDefault("main", new HashMap<>());
-        Map<String, Object> wind  = (Map<String, Object>) owm.getOrDefault("wind", new HashMap<>());
-        List<Map<String, Object>> wList = (List<Map<String, Object>>) owm.get("weather");
-        Map<String, Object> w = (wList != null && !wList.isEmpty()) ? wList.get(0) : new HashMap<>();
-
-        double temp      = ((Number) main.getOrDefault("temp",       0)).doubleValue();
-        double feelsLike = ((Number) main.getOrDefault("feels_like", 0)).doubleValue();
-        int    humidity  = ((Number) main.getOrDefault("humidity",   0)).intValue();
-        double windSpeed = ((Number) wind.getOrDefault("speed",      0)).doubleValue();
-        int    condId    = ((Number) w.getOrDefault("id",          800)).intValue();
-        String condition = (String) w.getOrDefault("main",        "Unknown");
-        String desc      = (String) w.getOrDefault("description",       "");
-        String icon      = (String) w.getOrDefault("icon",           "01d");
-
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("destinationId",   null);
-        card.put("destinationName", name);
-        card.put("city",            null);
-        card.put("temp",            round1(temp));
-        card.put("feelsLike",       round1(feelsLike));
-        card.put("humidity",        humidity);
-        card.put("windSpeed",       round1(windSpeed));
-        card.put("condition",       condition);
-        card.put("description",     desc);
-        card.put("icon",            icon);
-        card.put("iconUrl",         "https://openweathermap.org/img/wn/" + icon + "@2x.png");
-        card.put("isAlert",         isSignificantCondition(condId, temp, windSpeed));
-        card.put("error",           false);
-        return card;
-    }
-
-    private Map<String, Object> errorLookup(String name) {
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("destinationName", name);
-        card.put("error", true);
-        return card;
+    private WeatherCardView errorLookup(String name) {
+        return new WeatherCardView.LookupError(name, true);
     }
 
     public long getUnreadCount(Integer userId) {
@@ -224,8 +187,13 @@ public class WeatherAlertService {
         }
     }
 
+    private WeatherCardView buildWeatherCard(Destination dest, Map<String, Object> owm) {
+        return buildCard(dest.getDestinationId(), dest.getName(), dest.getCity(), owm);
+    }
+
+    /** Turns an OpenWeatherMap "current weather" response into a card DTO. */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> buildWeatherCard(Destination dest, Map<String, Object> owm) {
+    private WeatherCardView buildCard(Integer destinationId, String name, String city, Map<String, Object> owm) {
         Map<String, Object> main   = (Map<String, Object>) owm.getOrDefault("main", new HashMap<>());
         Map<String, Object> wind   = (Map<String, Object>) owm.getOrDefault("wind", new HashMap<>());
         List<Map<String, Object>> wList = (List<Map<String, Object>>) owm.get("weather");
@@ -240,30 +208,14 @@ public class WeatherAlertService {
         String desc      = (String) w.getOrDefault("description",       "");
         String icon      = (String) w.getOrDefault("icon",           "01d");
 
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("destinationId",   dest.getDestinationId());
-        card.put("destinationName", dest.getName());
-        card.put("city",            dest.getCity());
-        card.put("temp",            round1(temp));
-        card.put("feelsLike",       round1(feelsLike));
-        card.put("humidity",        humidity);
-        card.put("windSpeed",       round1(windSpeed));
-        card.put("condition",       condition);
-        card.put("description",     desc);
-        card.put("icon",            icon);
-        card.put("iconUrl",         "https://openweathermap.org/img/wn/" + icon + "@2x.png");
-        card.put("isAlert",         isSignificantCondition(condId, temp, windSpeed));
-        card.put("error",           false);
-        return card;
+        return new WeatherCardView.Card(destinationId, name, city,
+                round1(temp), round1(feelsLike), humidity, round1(windSpeed),
+                condition, desc, icon, "https://openweathermap.org/img/wn/" + icon + "@2x.png",
+                isSignificantCondition(condId, temp, windSpeed), false);
     }
 
-    private Map<String, Object> errorCard(Destination dest) {
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("destinationId",   dest.getDestinationId());
-        card.put("destinationName", dest.getName());
-        card.put("city",            dest.getCity());
-        card.put("error",           true);
-        return card;
+    private WeatherCardView errorCard(Destination dest) {
+        return new WeatherCardView.DestinationError(dest.getDestinationId(), dest.getName(), dest.getCity(), true);
     }
 
     private boolean isSignificantCondition(int condId, double temp, double windSpeed) {
@@ -350,8 +302,6 @@ public class WeatherAlertService {
             n.setReferenceType("DESTINATION");
             n.setIsRead(false);
             notificationRepo.save(n);
-            // Send email alert asynchronously
-            emailService.sendNotificationEmail(userId, "WEATHER_ALERT", alert.title, alert.message);
         }
     }
 

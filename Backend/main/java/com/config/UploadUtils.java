@@ -40,8 +40,10 @@ public class UploadUtils {
                 }
                 candidate = candidate.getParent();
             }
-        } catch (URISyntaxException | NullPointerException ignored) {
-            // fall through to strategy 2
+        } catch (URISyntaxException | RuntimeException ignored) {
+            // RuntimeException covers FileSystemNotFoundException / IllegalArgumentException,
+            // thrown when running from a packaged jar ("nested:" URI) — previously this
+            // crashed the app on startup. Fall through to strategy 2.
         }
 
         // --- Strategy 2: user.dir heuristic ---

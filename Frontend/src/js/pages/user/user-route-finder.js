@@ -233,7 +233,7 @@ async function geocode(query) {
       "https://nominatim.openstreetmap.org/search?q=" +
       encodeURIComponent(q) +
       "&format=json&limit=1&accept-language=en";
-    const res = await fetch(url, { headers: { "User-Agent": "Tripify/1.0" } });
+    const res = await fetch(url, { headers: { "User-Agent": "Musafir/1.0" } });
     if (!res.ok) throw new Error("geocode-failed");
     const data = await res.json();
     if (!data.length) return null;

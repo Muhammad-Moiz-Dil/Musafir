@@ -1,74 +1,61 @@
 package com.controller;
 
+import com.dto.response.CountResponse;
+import com.dto.response.MessageResponse;
+import com.dto.response.WeatherAlertsResponse;
+import com.dto.response.WeatherCardView;
+import com.exceptionhandling.ApiException;
 import com.model.User;
-import com.repository.UserRepository;
+import com.service.CurrentUserService;
 import com.service.WeatherAlertService;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
-
+/** Weather alerts (UC-17) — presentation layer. */
 @RestController
 @RequestMapping("/api/weather")
 public class WeatherAlertController {
 
     private final WeatherAlertService weatherAlertService;
-    private final UserRepository userRepo;
+    private final CurrentUserService  currentUser;
 
-    public WeatherAlertController(WeatherAlertService weatherAlertService,
-                                  UserRepository userRepo) {
+    public WeatherAlertController(WeatherAlertService weatherAlertService, CurrentUserService currentUser) {
         this.weatherAlertService = weatherAlertService;
-        this.userRepo            = userRepo;
+        this.currentUser         = currentUser;
     }
 
-    /** Live weather + stored notifications for the authenticated user */
+    /** GET /api/weather/alerts — live weather for wishlist destinations + stored weather alerts */
     @GetMapping("/alerts")
-    public ResponseEntity<?> getAlerts(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        return ResponseEntity.ok(weatherAlertService.getAlertsForUser(userId));
+    public WeatherAlertsResponse getAlerts(Authentication auth) {
+        return weatherAlertService.getAlertsForUser(userId(auth));
     }
 
-    /** Unread weather-alert count (used for the notification badge) */
     @GetMapping("/unread-count")
-    public ResponseEntity<?> getUnreadCount(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        return ResponseEntity.ok(Map.of("count", weatherAlertService.getUnreadCount(userId)));
+    public CountResponse getUnreadCount(Authentication auth) {
+        return new CountResponse(weatherAlertService.getUnreadCount(userId(auth)));
     }
 
-    /** Mark a single notification as read */
     @PutMapping("/notifications/{id}/read")
-    public ResponseEntity<?> markRead(@PathVariable Integer id, Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        weatherAlertService.markRead(id, userId);
-        return ResponseEntity.ok(Map.of("message", "Marked as read"));
+    public MessageResponse markRead(@PathVariable Integer id, Authentication auth) {
+        weatherAlertService.markRead(id, userId(auth));
+        return MessageResponse.of("Marked as read");
     }
 
-    /** Lookup live weather for any destination by name (search) */
+    /** GET /api/weather/lookup?name= — current weather for any destination / city name */
     @GetMapping("/lookup")
-    public ResponseEntity<?> lookupWeather(@RequestParam String name, Authentication auth) {
-        if (auth == null) return ResponseEntity.status(401).build();
-        if (name == null || name.isBlank())
-            return ResponseEntity.badRequest().body(Map.of("message", "Destination name is required"));
-        return ResponseEntity.ok(weatherAlertService.lookupWeatherByName(name.trim()));
+    public WeatherCardView lookupWeather(@RequestParam String name, Authentication auth) {
+        if (auth == null) throw ApiException.unauthorizedNoBody();
+        if (name == null || name.isBlank()) throw ApiException.badRequest("Destination name is required");
+        return weatherAlertService.lookupWeatherByName(name.trim());
     }
 
-    /** Mark all weather notifications as read */
     @PutMapping("/notifications/read-all")
-    public ResponseEntity<?> markAllRead(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        weatherAlertService.markAllRead(userId);
-        return ResponseEntity.ok(Map.of("message", "All marked as read"));
+    public MessageResponse markAllRead(Authentication auth) {
+        weatherAlertService.markAllRead(userId(auth));
+        return MessageResponse.of("All marked as read");
     }
 
-    private Integer resolveUserId(Authentication auth) {
-        if (auth == null) return null;
-        return userRepo.findByEmail(auth.getName())
-                       .map(User::getUserId)
-                       .orElse(null);
+    private Integer userId(Authentication auth) {
+        return currentUser.find(auth).map(User::getUserId).orElseThrow(ApiException::unauthorizedNoBody);
     }
 }

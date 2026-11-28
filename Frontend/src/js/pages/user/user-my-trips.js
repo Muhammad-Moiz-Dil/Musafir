@@ -172,14 +172,6 @@ function renderDestRow(trip, dest, num, isCompleted) {
     </div>`;
 }
 
-function getAddableOptions(trip) {
-    const inTrip = new Set((trip.destinations || []).map(d => d.destinationId));
-    return allDestinations
-        .filter(d => !inTrip.has(d.id))
-        .map(d => `<option value="${d.id}">${escHtml(d.name)}${d.city ? ' — ' + escHtml(d.city) : ''}</option>`)
-        .join('');
-}
-
 // ── Create trip ─────────────────────────────────────────────
 function setupCreateTrip() {
     const input  = document.getElementById('tripTitle');

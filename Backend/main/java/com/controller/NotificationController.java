@@ -1,73 +1,55 @@
 package com.controller;
 
-import com.model.Notification;
+import com.dto.response.CountResponse;
+import com.dto.response.MessageResponse;
+import com.dto.response.NotificationListResponse;
+import com.exceptionhandling.ApiException;
 import com.model.User;
-import com.repository.UserRepository;
+import com.service.CurrentUserService;
 import com.service.NotificationService;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.Map;
-
+/** In-app notifications of the logged-in user — presentation layer. */
 @RestController
 @RequestMapping("/api/notifications")
 public class NotificationController {
 
     private final NotificationService notificationService;
-    private final UserRepository userRepo;
+    private final CurrentUserService  currentUser;
 
-    public NotificationController(NotificationService notificationService,
-                                  UserRepository userRepo) {
+    public NotificationController(NotificationService notificationService, CurrentUserService currentUser) {
         this.notificationService = notificationService;
-        this.userRepo = userRepo;
+        this.currentUser         = currentUser;
     }
 
-    /** GET /api/notifications — last 20 notifications + unread count for the logged-in user */
+    /** GET /api/notifications — latest 20 + unread count */
     @GetMapping
-    public ResponseEntity<?> getNotifications(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-
-        List<Notification> notifications = notificationService.getNotificationsForUser(userId);
-        long unreadCount = notificationService.getUnreadCount(userId);
-        return ResponseEntity.ok(Map.of(
-                "notifications", notifications,
-                "unreadCount", unreadCount
-        ));
+    public NotificationListResponse getNotifications(Authentication auth) {
+        return notificationService.latestForUser(userId(auth));
     }
 
-    /** GET /api/notifications/unread-count — badge count only */
+    /** GET /api/notifications/unread-count — for the bell badge */
     @GetMapping("/unread-count")
-    public ResponseEntity<?> getUnreadCount(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        return ResponseEntity.ok(Map.of("count", notificationService.getUnreadCount(userId)));
+    public CountResponse getUnreadCount(Authentication auth) {
+        return new CountResponse(notificationService.getUnreadCount(userId(auth)));
     }
 
-    /** PUT /api/notifications/{id}/read — mark a single notification as read */
+    /** PUT /api/notifications/{id}/read — only the owner's notification is changed */
     @PutMapping("/{id}/read")
-    public ResponseEntity<?> markRead(@PathVariable Integer id, Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        notificationService.markRead(id, userId);
-        return ResponseEntity.ok(Map.of("message", "Marked as read"));
+    public MessageResponse markRead(@PathVariable Integer id, Authentication auth) {
+        notificationService.markRead(id, userId(auth));
+        return MessageResponse.of("Marked as read");
     }
 
-    /** PUT /api/notifications/read-all — mark all notifications as read */
+    /** PUT /api/notifications/read-all */
     @PutMapping("/read-all")
-    public ResponseEntity<?> markAllRead(Authentication auth) {
-        Integer userId = resolveUserId(auth);
-        if (userId == null) return ResponseEntity.status(401).build();
-        notificationService.markAllRead(userId);
-        return ResponseEntity.ok(Map.of("message", "All notifications marked as read"));
+    public MessageResponse markAllRead(Authentication auth) {
+        notificationService.markAllRead(userId(auth));
+        return MessageResponse.of("All notifications marked as read");
     }
 
-    private Integer resolveUserId(Authentication auth) {
-        if (auth == null) return null;
-        return userRepo.findByEmail(auth.getName())
-                       .map(User::getUserId)
-                       .orElse(null);
+    private Integer userId(Authentication auth) {
+        return currentUser.find(auth).map(User::getUserId).orElseThrow(ApiException::unauthorizedNoBody);
     }
 }

@@ -52,7 +52,7 @@ public class MaintenanceFilter extends OncePerRequestFilter {
                 response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
                 response.setContentType("application/json;charset=UTF-8");
                 response.getWriter().write(
-                    "{\"message\":\"Tripify is currently under maintenance. Please check back later.\",\"maintenance\":true}"
+                    "{\"message\":\"Musafir is currently under maintenance. Please check back later.\",\"maintenance\":true}"
                 );
                 return;
             }
